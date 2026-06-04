@@ -176,6 +176,22 @@ Developer npm install
 
 ---
 
+## Deployed at Scale (verified)
+
+**Level 3 (Verdaccio proxy)** is in production use at an org with:
+- 900+ developer machines
+- 2,978 repositories
+- Zero per-dev config — every `npm install` is audited at the registry level
+
+The proxy runs as a single Verdaccio instance with the `verdaccio-block-native.js`
+middleware. Trusted native packages (bcrypt, sharp, canvas, etc.) pass through
+normally. Everything else with `binding.gyp` gets blocked before it reaches
+any machine.
+
+If you're at this scale: the registry-level approach works. No MDM, no CI
+workflow per repo, no `~/.npmrc` on 900 machines. One proxy, one config file,
+done.
+
 ## Real-World Protection
 
 | Threat | native-audit.sh | CI workflow | Verdaccio proxy |
