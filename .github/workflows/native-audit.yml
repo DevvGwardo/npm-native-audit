@@ -1,0 +1,63 @@
+name: native audit
+on:
+  pull_request:
+    paths: ["**/package.json", "**/package-lock.json", "**/yarn.lock", "**/pnpm-lock.yaml"]
+  workflow_call: {}
+
+jobs:
+  audit:
+    name: Scan for unexpected native deps
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Install deps (ignore scripts, we only want the tree)
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: Audit native dependencies
+        shell: bash
+        run: |
+          TRUSTED=("better-sqlite3" "bcrypt" "cpu-features" "node-sass" "protobufjs" "sharp" "canvas" "libpq")
+
+          echo '### Native Dependency Audit' >> $GITHUB_STEP_SUMMARY
+          echo '' >> $GITHUB_STEP_SUMMARY
+
+          ISSUES=0
+          while IFS= read -r -d '' gyp; do
+            pkg=$(echo "$gyp" | sed -n 's|.*/node_modules/\([^/]*\)/.*|\1|p')
+            if echo "$pkg" | grep -q '^@'; then
+              prefix=$(echo "$gyp" | sed -n 's|.*/node_modules/\(@[^/]*\)/.*|\1|p')
+              rest=$(echo "$gyp" | sed -n 's|.*/node_modules/@[^/]*/\([^/]*\)/.*|\1|p')
+              pkg="$prefix/$rest"
+            fi
+
+            trusted=0
+            for t in "${TRUSTED[@]}"; do
+              if [ "$pkg" = "$t" ]; then
+                trusted=1
+                break
+              fi
+            done
+
+            if [ $trusted -eq 0 ]; then
+              echo "❌ $pkg -- unexpected native dependency"
+              echo "- ❌ \`$pkg\` -- unexpected native dep" >> $GITHUB_STEP_SUMMARY
+              ISSUES=$((ISSUES + 1))
+            else
+              echo "✅ $pkg -- trusted"
+            fi
+          done < <(find node_modules -name "binding.gyp" -maxdepth 3 -print0 2>/dev/null)
+
+          echo '' >> $GITHUB_STEP_SUMMARY
+          if [ $ISSUES -gt 0 ]; then
+            echo "**Result: ❌ $ISSUES unexpected native dep(s) found**" >> $GITHUB_STEP_SUMMARY
+            echo "" >> $GITHUB_STEP_SUMMARY
+            echo "A package with binding.gyp was found not in the trusted list." >> $GITHUB_STEP_SUMMARY
+            echo "If it is legitimate, add it to the TRUSTED array in this workflow." >> $GITHUB_STEP_SUMMARY
+            exit 1
+          else
+            echo "**Result: ✅ All native deps are trusted**" >> $GITHUB_STEP_SUMMARY
+          fi
